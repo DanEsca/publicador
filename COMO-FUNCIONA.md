@@ -88,13 +88,9 @@ nlohmann/json no lleva `-l`: es solo cabeceras y se compila junto con el program
 
 Probado contra el servidor de mentira, también con AddressSanitizer y UBSan: subida normal, cortes y reanudación, respuesta final perdida, sesión caducada, permiso vencido (el corto y el largo), cupo agotado, datos rechazados, cuenta sin canal y visibilidad distinta de la pedida.
 
-Contra Google de verdad solo se probó que rechaza un permiso falso.
+La primera subida real fue el 26 de diciembre de 2026, con el flujo completo: aprobación en GitHub, permiso en modo Personal y video en privado, sin cortes ni reintentos.
 
-Falta, porque necesita la cuenta conectada:
-
-- La primera subida real, y que YouTube acepte la categoría y el idioma.
-- El flujo completo en GitHub, con la aprobación desde el iPhone. Los scripts se probaron con un GitHub simulado.
-- El permiso de Google en modo Personal.
+Falta ver contra YouTube de verdad una subida cortada, un permiso vencido, el cupo agotado y una publicación en público.
 
 ## Fuentes, leídas el 26 de diciembre de 2026
 
