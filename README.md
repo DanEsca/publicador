@@ -28,6 +28,20 @@ Esto no.
 
 El programa se niega a subir si falta el título o la descripción, si se pasan del límite de YouTube o si hay notas sin la línea `---`.
 
+### Pedir una subida, paso a paso
+
+El flujo está en `DanEsca/publicador` y funciona de punta a punta desde la primera subida real, el 26 de diciembre de 2026.
+
+1. Compila el programa (abajo) y clona el repositorio con permiso de escritura.
+2. Consigue el sí del dueño para ese video y esa visibilidad.
+3. Ejecuta `bash scripts/enviar.sh DanEsca/publicador video.mp4 texto.txt privado`.
+4. Pásale al dueño el enlace de la ejecución. Aprueba en **Review deployments**, marcando `youtube`, y luego **Approve and deploy**. Nadie más debe aprobar por él.
+5. Al terminar, el paso «Subir» del registro muestra el enlace y la visibilidad con que quedó.
+
+No pidas dos veces el mismo video. Si termina con el código 6, o la rama `borrador-...` ya no está y no hay enlace, primero hay que mirar en YouTube Studio.
+
+El permiso solo sirve para subir. Pasar un video a público, corregirlo o borrarlo se hace en Studio.
+
 ## Compilar y probar
 
 Ubuntu 24.04:
