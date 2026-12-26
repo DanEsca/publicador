@@ -5,7 +5,7 @@ Para leer con el código al lado. Primero la idea, después cada pieza y al fina
 ## La idea en un minuto
 
 ```
-video + texto ──> borrador en GitHub ──> revisar ──> [ aprobación ] ──> subir ──> YouTube
+video + texto ──> borrador cifrado ───> revisar ──> [ aprobación ] ──> subir ──> YouTube
                                                                               ▲
                                              el permiso, guardado en GitHub ──┘
 ```
@@ -45,10 +45,10 @@ El caso delicado es perder la respuesta *después* de mandar el último byte, po
 
 ### 5. `publicar.yml` y `scripts/`: el flujo en GitHub
 
-- **El borrador** es un *draft release*. En un repositorio público, solo lo ve quien puede escribir en él.
+- **El borrador** es una rama temporal con un solo archivo cifrado (AES-256). El repositorio es público, así que cualquiera puede bajar ese archivo, pero no abrirlo. La clave es nueva en cada subida y viaja solo en el pedido a GitHub.
 - **Las huellas SHA-256** del video y del texto pasan del primer paso al segundo. Si algo cambió después de revisar, no se sube.
 - **La aprobación se comprueba.** Si el entorno `youtube` no exige un revisor, o deja saltárselo, el flujo se detiene antes de empezar.
-- **La nota del borrador** se escribe antes de empezar. Si la máquina se apaga a mitad de camino, el borrador queda bloqueado hasta que alguien mire en Studio.
+- **El borrador se borra antes de empezar a subir.** Si la máquina se apaga a mitad de camino, nadie repite la subida a ciegas: hay que mirar en Studio. Si se sabe que no se subió, por ejemplo por cupo agotado, el borrador vuelve.
 
 ## Por qué corre en GitHub
 

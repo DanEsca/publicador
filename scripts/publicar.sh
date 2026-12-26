@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Sube el video del borrador y deja anotado el resultado, para no subirlo dos veces.
-# Uso: publicar.sh <número del borrador> <carpeta> <privado|oculto|publico>
+# Sube el video y borra el borrador, para no subirlo dos veces.
+# Uso: publicar.sh <rama del borrador> <carpeta> <privado|oculto|publico>
 set -euo pipefail
-id=$1 folder=$2 privacy=$3
+branch=$1 folder=$2 privacy=$3
 subir=${SUBIR:-build/subir}
+refs="repos/$GITHUB_REPOSITORY/git/refs"
 
-note() { gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f body="$1" >/dev/null; }
+# El borrador se borra antes de empezar: si la máquina se apaga a mitad de camino, nadie lo repite a ciegas.
+commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
+gh api -X DELETE "$refs/heads/$branch" --silent
 
-# La nota va antes de empezar: si la máquina se apaga a mitad de camino, el borrador queda bloqueado.
-note "Subida sin confirmar: mirar en YouTube Studio si el video está antes de repetir."
 code=0
-"$subir" publicar "$folder/video.mp4" "$folder/texto.txt" --visibilidad "$privacy" --resultado "$folder/resultado.json" || code=$?
+"$subir" publicar "$folder/video.mp4" "$folder/texto.txt" --visibilidad "$privacy" || code=$?
 
 case $code in
-  0) note "Subido a YouTube: $(jq -r .url "$folder/resultado.json")" ;;
-  2 | 3 | 4 | 5) note "" ;;  # se sabe que no se subió: se puede repetir
+  2 | 3 | 4 | 5)  # se sabe que no se subió: el borrador vuelve y se puede repetir
+    gh api -X POST "$refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent ;;
 esac
 exit "$code"

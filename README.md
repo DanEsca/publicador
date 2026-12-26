@@ -7,7 +7,7 @@ Sube un video terminado a YouTube con su título, su descripción y su visibilid
 
 ## Uso diario
 
-1. `bash scripts/enviar.sh <dueño/repositorio> video.mp4 texto.txt privado` guarda el video en un borrador de GitHub y pide la subida.
+1. `bash scripts/enviar.sh <dueño/repositorio> video.mp4 texto.txt privado` guarda el video, cifrado, en una rama temporal de GitHub y pide la subida.
 2. GitHub compila, prueba el programa y muestra lo que se publicaría.
 3. El dueño del canal lo aprueba en la app de GitHub. Hasta ese momento nada llega a YouTube.
 4. El enlace del video queda en la página de la ejecución.

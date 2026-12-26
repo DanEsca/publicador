@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Prueba scripts/ con un `gh` y un `subir` de mentira. Uso: guiones.sh <carpeta scripts>
+# shellcheck disable=SC2015  # `fail` termina el programa, así que A && B || fail es seguro
 set -euo pipefail
 scripts=$(realpath "$1")
 work=$(mktemp -d)
@@ -12,49 +13,61 @@ cat >bin/gh <<'GH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$WORK/llamadas"
 case "$*" in
-  *"releases/assets/11") printf 'el video' ;;
-  *"releases/assets/12") printf 'el texto' ;;
-  *PATCH*) for arg; do [[ $arg == body=* ]] && printf '%s' "${arg#body=}" >"$WORK/nota"; done; true ;;
-  *"--jq .id") echo 77 ;;
   *"/environments/youtube") [[ -s $WORK/entorno.json ]] && cat "$WORK/entorno.json" ;;
-  "api repos/alguien/canal/releases/77") cat "$WORK/release.json" ;;
+  "api repos/alguien/canal/git/ref/heads/"*) git -C "$WORK/remoto" rev-parse "refs/heads/$(basename "$2")" ;;
+  "api -X DELETE "*) git -C "$WORK/remoto" update-ref -d "refs/heads/$(basename "$4")" ;;
+  "api -X POST repos/alguien/canal/git/refs "*) git -C "$WORK/remoto" update-ref "${6#ref=}" "${8#sha=}" ;;
+  *dispatches*) cat >"$WORK/pedido.json" ;;
+  *) echo "llamada inesperada: $*" >&2; exit 1 ;;
 esac
 GH
 cat >bin/subir <<'SUBIR'
 #!/usr/bin/env bash
-cp "$WORK/nota" "$WORK/nota-durante" 2>/dev/null
-[[ $CODE == 0 ]] && echo '{"url":"https://www.youtube.com/watch?v=abc"}' >"${*: -1}"
+[[ $1 == publicar ]] && git -C "$WORK/remoto" branch --list 'borrador-*' >"$WORK/ramas-durante"
 exit "$CODE"
 SUBIR
 chmod +x bin/*
+git init -q --bare remoto
 
 fail() { echo "falló: $*" >&2; exit 1; }
-release() { jq -n --argjson draft "$1" --arg body "$2" --argjson assets "$3" '{draft: $draft, body: $body, assets: $assets}' >release.json; }
-both='[{"id":11,"name":"video.mp4"},{"id":12,"name":"texto.txt"}]'
+branches() { git -C remoto branch --list 'borrador-*'; }
 
-release true "" "$both"
-bash "$scripts/bajar_borrador.sh" 77 entrada
-[[ $(<entrada/video.mp4) == "el video" && $(<entrada/texto.txt) == "el texto" ]] || fail "bajar"
+echo 'el video' >v.mp4
+echo 'el texto' >t.txt
+export REMOTO="$work/remoto" CODE=2
+! bash "$scripts/enviar.sh" alguien/canal v.mp4 t.txt || fail "envió un video con datos malos"
+[[ ! -e llamadas && -z $(branches) ]] || fail "llamó a GitHub antes de revisar"
 
-release true "Subido a YouTube: x" "$both"
-! bash "$scripts/bajar_borrador.sh" 77 otra 2>/dev/null || fail "aceptó un borrador ya usado"
-release false "" "$both"
-! bash "$scripts/bajar_borrador.sh" 77 otra 2>/dev/null || fail "aceptó un release público"
-release true "" '[{"id":11,"name":"video.mp4"}]'
-! bash "$scripts/bajar_borrador.sh" 77 otra 2>/dev/null || fail "aceptó un borrador sin texto"
-! bash "$scripts/bajar_borrador.sh" '77/../1' otra 2>/dev/null || fail "aceptó un número raro"
+CODE=0 bash "$scripts/enviar.sh" alguien/canal v.mp4 t.txt publico >salida
+branch=$(jq -r .inputs.borrador pedido.json)
+key=$(jq -r .inputs.clave pedido.json)
+[[ $(jq -r '.ref + " " + .inputs.visibilidad' pedido.json) == "main publico" ]] || fail "pidió mal la subida"
+[[ ${#key} == 64 ]] && ! grep -rqF "$key" salida llamadas || fail "mostró la clave"
+[[ $(git -C remoto ls-tree --name-only "$branch") == paquete.enc ]] || fail "subió algo más que el paquete"
+! git -C remoto show "$branch:paquete.enc" | grep -aqE 'el video|el texto|v\.mp4|video\.mp4' || fail "el paquete no está cifrado"
 
-for code in 0 2 3 4 5 6; do
+git clone -q remoto copia 2>/dev/null
+cd copia
+export GITHUB_EVENT_PATH="$work/pedido.json"
+[[ $(bash "$scripts/abrir_borrador.sh" "$branch" entrada) == "::add-mask::$key" ]] || fail "abrir"
+cmp entrada/video.mp4 ../v.mp4 && cmp entrada/texto.txt ../t.txt || fail "el paquete cambió"
+jq '.inputs.clave = "otra"' ../pedido.json >../malo.json
+! GITHUB_EVENT_PATH="$work/malo.json" bash "$scripts/abrir_borrador.sh" "$branch" otra >/dev/null 2>&1 || fail "abrió con otra clave"
+! bash "$scripts/abrir_borrador.sh" main otra >/dev/null 2>&1 || fail "aceptó una rama rara"
+
+for code in 2 3 4 5 6; do
   got=0
-  CODE=$code bash "$scripts/publicar.sh" 77 entrada privado || got=$?
+  CODE=$code bash "$scripts/publicar.sh" "$branch" entrada privado || got=$?
   [[ $got == "$code" ]] || fail "código $code"
-  grep -q "sin confirmar" nota-durante || fail "no bloqueó antes de subir"
-  case $code in
-    0) grep -q "watch?v=abc" nota || fail "no anotó el enlace" ;;
-    6) grep -q "sin confirmar" nota || fail "no dejó el bloqueo" ;;
-    *) [[ ! -s nota ]] || fail "no quitó el bloqueo con $code" ;;
-  esac
+  [[ ! -s $work/ramas-durante ]] || fail "no quitó el borrador antes de subir"
+  cd "$work"
+  if [[ $code == 6 ]]; then [[ -z $(branches) ]] || fail "dejó repetir una subida en duda"
+  else [[ -n $(branches) ]] || fail "perdió el borrador con $code"; fi
+  cd copia
 done
+! bash "$scripts/abrir_borrador.sh" "$branch" otra >/dev/null 2>&1 || fail "abrió un borrador ya usado"
+! CODE=0 bash "$scripts/publicar.sh" "$branch" entrada privado 2>/dev/null || fail "subió sin borrador"
+cd "$work"
 
 bad_environment() {
   printf '%s' "$1" >entorno.json
@@ -68,11 +81,4 @@ bad_environment "{\"can_admins_bypass\":true,\"protection_rules\":[$rule]}"
 echo "{\"can_admins_bypass\":false,\"protection_rules\":[$rule]}" >entorno.json
 bash "$scripts/comprobar_entorno.sh" >/dev/null || fail "rechazó un entorno con aprobación"
 
-echo x >v.mp4; echo x >t.txt; : >llamadas
-CODE=2
-export CODE
-! bash "$scripts/enviar.sh" alguien/canal v.mp4 t.txt || fail "envió un video con datos malos"
-[[ ! -s llamadas ]] || fail "llamó a GitHub antes de revisar"
-CODE=0 bash "$scripts/enviar.sh" alguien/canal v.mp4 t.txt publico >/dev/null
-grep -q 'inputs\[borrador\]=77 -f inputs\[visibilidad\]=publico' llamadas || fail "no pidió la subida"
 echo ok

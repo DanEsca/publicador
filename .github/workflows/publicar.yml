@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       borrador:
-        description: Número del borrador que tiene video.mp4 y texto.txt
+        description: Rama del borrador (la crea scripts/enviar.sh)
         required: true
         type: string
       visibilidad:
@@ -13,6 +13,10 @@ on:
         type: choice
         options: [privado, oculto, publico]
         default: privado
+      clave:
+        description: Clave del borrador (la crea scripts/enviar.sh)
+        required: true
+        type: string
 
 permissions: {}
 
@@ -34,8 +38,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      actions: read    # leer la protección del entorno
-      contents: write  # GitHub solo muestra los borradores a quien puede escribir
+      actions: read  # leer la protección del entorno
+      contents: read
     outputs:
       titulo: ${{ steps.revisar.outputs.titulo }}
       huellas: ${{ steps.revisar.outputs.huellas }}
@@ -46,7 +50,7 @@ jobs:
       - run: bash scripts/comprobar_entorno.sh
       - run: bash scripts/compilar.sh
       - run: ctest --test-dir build --output-on-failure
-      - run: bash scripts/bajar_borrador.sh "$BORRADOR" entrada
+      - run: bash scripts/abrir_borrador.sh "$BORRADOR" entrada
       - id: revisar
         name: Mostrar lo que se publicaría
         run: |
@@ -62,13 +66,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: write  # borrar el borrador al subirlo
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: bash scripts/compilar.sh
-      - run: bash scripts/bajar_borrador.sh "$BORRADOR" entrada
+      - run: bash scripts/abrir_borrador.sh "$BORRADOR" entrada
       - name: Comprobar que es el mismo video que se aprobó
         env:
           HUELLAS: ${{ needs.revisar.outputs.huellas }}
