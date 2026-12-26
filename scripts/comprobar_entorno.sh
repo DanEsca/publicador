@@ -6,6 +6,7 @@ json=$(gh api "repos/$GITHUB_REPOSITORY/environments/youtube") || {
   echo "Error: no existe el entorno youtube (CONECTAR-CUENTA.md, parte 1)" >&2
   exit 1
 }
+jq -r '"Reglas: \([.protection_rules[]?.type] | join(", ")). Los administradores pueden saltárselas: \(.can_admins_bypass)"' <<<"$json"
 reviewers=$(jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' <<<"$json")
 if [[ $reviewers == 0 ]]; then
   echo "Error: el entorno youtube no pide aprobación: falta marcar Required reviewers" >&2
