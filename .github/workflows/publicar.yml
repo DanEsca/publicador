@@ -1,0 +1,81 @@
+name: Subir a YouTube
+run-name: Subir el borrador ${{ inputs.borrador }} como ${{ inputs.visibilidad }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      borrador:
+        description: Número del borrador que tiene video.mp4 y texto.txt
+        required: true
+        type: string
+      visibilidad:
+        description: Cómo queda en YouTube
+        type: choice
+        options: [privado, oculto, publico]
+        default: privado
+
+permissions: {}
+
+concurrency:
+  group: youtube  # una subida a la vez
+
+defaults:
+  run:
+    shell: bash  # agrega pipefail: sin él, `| tee` escondería un fallo
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  BORRADOR: ${{ inputs.borrador }}
+  VISIBILIDAD: ${{ inputs.visibilidad }}
+
+jobs:
+  revisar:
+    name: Revisar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read    # leer la protección del entorno
+      contents: write  # GitHub solo muestra los borradores a quien puede escribir
+    outputs:
+      titulo: ${{ steps.revisar.outputs.titulo }}
+      huellas: ${{ steps.revisar.outputs.huellas }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash scripts/comprobar_entorno.sh
+      - run: bash scripts/compilar.sh
+      - run: ctest --test-dir build --output-on-failure
+      - run: bash scripts/bajar_borrador.sh "$BORRADOR" entrada
+      - id: revisar
+        name: Mostrar lo que se publicaría
+        run: |
+          build/subir revisar entrada/video.mp4 entrada/texto.txt --visibilidad "$VISIBILIDAD" > revision.md
+          cat revision.md >> "$GITHUB_STEP_SUMMARY"
+          echo "titulo=$(head -n 1 revision.md | cut -c 4-)" >> "$GITHUB_OUTPUT"
+          echo "huellas=$(cd entrada && sha256sum video.mp4 texto.txt | base64 -w 0)" >> "$GITHUB_OUTPUT"
+
+  subir:
+    name: "Subir «${{ needs.revisar.outputs.titulo }}» como ${{ inputs.visibilidad }}"
+    needs: revisar
+    environment: youtube  # aquí GitHub se detiene hasta que alguien apruebe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash scripts/compilar.sh
+      - run: bash scripts/bajar_borrador.sh "$BORRADOR" entrada
+      - name: Comprobar que es el mismo video que se aprobó
+        env:
+          HUELLAS: ${{ needs.revisar.outputs.huellas }}
+        run: base64 -d <<<"$HUELLAS" | (cd entrada && sha256sum --check --strict)
+      - name: Subir
+        env:  # solo este paso ve el permiso
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: bash scripts/publicar.sh "$BORRADOR" entrada "$VISIBILIDAD" | tee -a "$GITHUB_STEP_SUMMARY"

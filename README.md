@@ -1,0 +1,72 @@
+# subida-youtube
+
+Sube un video terminado a YouTube con su título, su descripción y su visibilidad. Está hecho en C++20 con libcurl y nlohmann/json, y usa la API oficial (`videos.insert`, subida reanudable).
+
+- `CONECTAR-CUENTA.md`: los pasos para dar el permiso, una sola vez.
+- `COMO-FUNCIONA.md`: la explicación de cada pieza y de las banderas de compilación.
+
+## Uso diario
+
+1. `bash scripts/enviar.sh <dueño/repositorio> video.mp4 texto.txt privado` guarda el video en un borrador de GitHub y pide la subida.
+2. GitHub compila, prueba el programa y muestra lo que se publicaría.
+3. El dueño del canal lo aprueba en la app de GitHub. Hasta ese momento nada llega a YouTube.
+4. El enlace del video queda en la página de la ejecución.
+
+`texto.txt` tiene este formato. Lo que va debajo de `---` son notas y no se publica:
+
+```
+TÍTULO
+Dos de estos pueblos de Colombia no existen
+
+DESCRIPCIÓN
+Todo lo que va aquí se publica, créditos y hashtags incluidos.
+
+---
+NOTAS
+Esto no.
+```
+
+El programa se niega a subir si falta el título o la descripción, si se pasan del límite de YouTube o si hay notas sin la línea `---`.
+
+## Compilar y probar
+
+Ubuntu 24.04:
+
+```bash
+sudo apt install g++ cmake ninja-build libcurl4-openssl-dev nlohmann-json3-dev python3 jq
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Las pruebas usan un YouTube de mentira en la misma máquina. Nunca se conectan al de verdad.
+
+| Opción de CMake | Efecto |
+| --- | --- |
+| `-DSUBIDA_WERROR=ON` | Las advertencias detienen la compilación |
+| `-DSUBIDA_SANITIZE=ON` | Activa AddressSanitizer (con detección de fugas) y UBSan |
+| `-DSUBIDA_BUILD_TESTS=OFF` | No compila las pruebas |
+
+## El programa solo
+
+```bash
+./build/subir revisar video.mp4 texto.txt --visibilidad publico   # muestra, sin conectarse
+./build/subir publicar video.mp4 texto.txt                        # sube, en privado
+```
+
+| Opción | Por defecto | |
+| --- | --- | --- |
+| `--visibilidad privado\|oculto\|publico` | `privado` | |
+| `--categoria N` | 28 | Ciencia y tecnología |
+| `--idioma CODIGO` | `es` | Del audio y del texto |
+| `--para-ninos` | no | |
+| `--contenido-alterado` | no | Solo para contenido *realista* alterado. YouTube no lo exige para animación |
+| `--resultado ARCHIVO` | | Escribe el número y el enlace en JSON |
+
+| Código de salida | Qué hacer |
+| --- | --- |
+| 2 | Corregir el texto, el video o las opciones |
+| 3 | Conectar la cuenta otra vez |
+| 4 | Esperar: se agotó el cupo del día |
+| 5 | Repetir más tarde: falló la red o YouTube |
+| 6 | Mirar en YouTube Studio antes de repetir: el video pudo quedar subido |
