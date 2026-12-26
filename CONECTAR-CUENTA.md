@@ -25,7 +25,7 @@ Solo si apareció en la lista. Debes ser el propietario principal y no tener otr
 
 1. Entra a https://github.com/new, ponle un nombre (por ejemplo, `publicador`), marca **Public** y toca **Create repository**.
 2. En el repositorio, abre **Settings**, **Environments** y **New environment**. Escríbelo así: `youtube`.
-3. Marca **Required reviewers** y agrégate.
+3. Marca **Required reviewers**, busca tu usuario en el campo que aparece y tócalo. Con marcar la casilla no basta.
 4. Deja **Prevent self-review** sin marcar. Las subidas se piden con tu cuenta, y con esa opción no podrías aprobarlas.
 5. Desmarca **Allow administrators to bypass configured protection rules**.
 6. Toca **Save protection rules** y deja la página abierta.
