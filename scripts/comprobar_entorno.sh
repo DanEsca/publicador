@@ -16,4 +16,5 @@ if [[ $(jq -r .can_admins_bypass <<<"$json") != false ]]; then
   echo "Error: el entorno youtube deja saltarse la aprobación: falta desmarcar Allow administrators to bypass" >&2
   exit 1
 fi
-echo "El entorno youtube exige aprobación."
+names=$(jq -r '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?.reviewer | .login // .slug] | join(", ")' <<<"$json")
+echo "El entorno youtube exige aprobación de: $names"
