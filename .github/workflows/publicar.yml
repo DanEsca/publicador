@@ -1,5 +1,5 @@
 name: Subir a YouTube
-run-name: Subir el borrador ${{ inputs.borrador }} como ${{ inputs.visibilidad }}
+run-name: Subir ${{ inputs.borrador }} como ${{ inputs.visibilidad }}
 
 on:
   workflow_dispatch:
