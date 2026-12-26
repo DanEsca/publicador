@@ -8,7 +8,7 @@ Se hace una sola vez y se puede hacer desde el iPhone, en el navegador. Son tres
 
 Las partes 2 y 3 deben hacerse con **la misma cuenta de Google**, la dueña del canal. Google rechaza cualquier otra.
 
-1. **Revisa la cuenta.** Si el navegador tiene varias abiertas, toca la foto de arriba a la derecha y lee el correo completo. Lo más seguro es una ventana privada en la que entres solo con la cuenta del canal, y hacer ahí las partes 2 y 3.
+1. **Usa una pestaña de incógnito para Google.** Si el navegador tiene varias cuentas, Google Cloud suele abrir con la principal aunque escojas otra, y la llave queda en la cuenta equivocada. En incógnito, entra solo con la cuenta del canal y haz ahí las partes 2 y 3 completas, sin cerrarla entre una y otra. Deja GitHub en una pestaña normal, donde ya tienes la sesión abierta.
 2. **Revisa el canal.** Entra a https://myaccount.google.com/brandaccounts con esa cuenta. Si el canal aparece en la lista, está en una *cuenta de marca*, que para Google es otra identidad. Hay que moverlo primero, porque el modo Personal no la acepta.
 
 ### Mover el canal a tu cuenta de Google
@@ -32,7 +32,7 @@ Solo si apareció en la lista. Debes ser el propietario principal y no tener otr
 
 ## Parte 2. Google: crear la llave
 
-1. Entra a https://console.cloud.google.com/auth/overview/personal y confirma en la foto que es la cuenta del canal. En modo **Personal** solo puede dar el permiso la cuenta que crea la llave, y ese permiso no vence a los siete días.
+1. Entra a https://console.cloud.google.com/auth/overview/personal y toca la foto de arriba a la derecha: el correo debe ser el de la cuenta del canal. En modo **Personal** solo puede dar el permiso la cuenta que crea la llave, y ese permiso no vence a los siete días.
 2. Deja que cree un proyecto nuevo.
 3. En el tipo de aplicación, escoge **Web application**.
 4. En las direcciones autorizadas (**Authorized redirect URIs**), agrega `https://developers.google.com/oauthplayground`, sin barra al final.
@@ -45,7 +45,7 @@ Solo si apareció en la lista. Debes ser el propietario principal y no tener otr
 
 ## Parte 3. Google: dar el permiso
 
-1. Entra a https://developers.google.com/oauthplayground. Es una página de Google.
+1. En la misma pestaña de incógnito, entra a https://developers.google.com/oauthplayground. Es una página de Google.
 2. Toca el engranaje, marca **Use your own OAuth credentials** y pega el Client ID y el Client secret. Sin esto, el permiso se cancela a las 24 horas.
 3. En el mismo engranaje, revisa que **Access type** diga **Offline**, y pon **Force prompt** en **Consent Screen**.
 4. En el paso 1 de la página, en el campo para escribir tus propios permisos, pega `https://www.googleapis.com/auth/youtube.upload` y toca **Authorize APIs**.
@@ -59,7 +59,7 @@ Listo. Ya se puede pedir la primera subida. Los valores no se mandan a nadie.
 
 - **`redirect_uri_mismatch`:** la dirección de la parte 2, paso 4 quedó distinta. Google puede tardar entre cinco minutos y unas horas en tomar un cambio.
 - **`client_user_mismatch`** («This client is restricted to personal use only»): la identidad que dio el permiso no es la que creó la llave. Hay dos causas:
-  - **La llave se creó con otra cuenta.** Abre https://console.cloud.google.com con cada una de tus cuentas: el proyecto, que se llama `personal-mode-app` si no le cambiaste el nombre, aparece en la que lo creó. Si no es la del canal, repite la parte 2 con la correcta, reemplaza `YT_CLIENT_ID` y `YT_CLIENT_SECRET` en GitHub y haz la parte 3 con la llave nueva.
+  - **La llave se creó con otra cuenta.** Abre https://console.cloud.google.com con cada una de tus cuentas: el proyecto, que se llama `personal-mode-app` si no le cambiaste el nombre, aparece en la que lo creó. Si no es la del canal, repite la parte 2 en incógnito con la correcta, reemplaza `YT_CLIENT_ID` y `YT_CLIENT_SECRET` en GitHub y haz la parte 3 con la llave nueva. El proyecto de la otra cuenta ya no sirve para esto.
   - **El canal está en una cuenta de marca.** Muévelo como dice «Antes de empezar» y repite solo la parte 3. La llave sirve.
 - **¿Y cambiar el proyecto a External?** Un proyecto Personal no se puede cambiar. Con uno nuevo en External, el permiso vence cada siete días mientras esté en prueba. Publicarlo tampoco es seguro: desde octubre de 2026 hay desarrolladores a los que Google les bloquea los permisos nuevos de YouTube.
 - **No aparece el Refresh token:** repite la parte 3 con **Force prompt** en **Consent Screen**.
