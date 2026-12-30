@@ -23,6 +23,7 @@ esac
 GH
 cat >bin/subir <<'SUBIR'
 #!/usr/bin/env bash
+printf '<%s>' "${@:4}" >"$WORK/opciones"  # entre < > se ve si un espacio partió un valor en dos
 [[ $1 == publicar ]] && git -C "$WORK/remoto" branch --list 'borrador-*' >"$WORK/ramas-durante"
 exit "$CODE"
 SUBIR
@@ -42,6 +43,7 @@ CODE=0 bash "$scripts/enviar.sh" alguien/canal v.mp4 t.txt publico >salida
 branch=$(jq -r .inputs.borrador pedido.json)
 key=$(jq -r .inputs.clave pedido.json)
 [[ $(jq -r '.ref + " " + .inputs.visibilidad' pedido.json) == "main publico" ]] || fail "pidió mal la subida"
+[[ $(jq -r .inputs.publicar_a pedido.json) == "" && $(<opciones) == "<--visibilidad><publico>" ]] || fail "programó sin que se lo pidieran"
 [[ ${#key} == 64 ]] && ! grep -rqF "$key" salida llamadas || fail "mostró la clave"
 [[ $(git -C remoto ls-tree --name-only "$branch") == paquete.enc ]] || fail "subió algo más que el paquete"
 ! git -C remoto show "$branch:paquete.enc" | grep -aqE 'el video|el texto|v\.mp4|video\.mp4' || fail "el paquete no está cifrado"
@@ -68,6 +70,18 @@ done
 ! bash "$scripts/abrir_borrador.sh" "$branch" otra >/dev/null 2>&1 || fail "abrió un borrador ya usado"
 ! CODE=0 bash "$scripts/publicar.sh" "$branch" entrada privado 2>/dev/null || fail "subió sin borrador"
 cd "$work"
+[[ $(<opciones) == "<--visibilidad><privado>" ]] || fail "programó sin que se lo pidieran"
+
+rm pedido.json
+sleep 1  # el nombre de la rama lleva los segundos
+CODE=0 bash "$scripts/enviar.sh" alguien/canal v.mp4 t.txt privado "2026-12-30 08:00" >salida
+with_time="<--visibilidad><privado><--publicar-a><2026-12-30 08:00>"
+[[ $(jq -r '.inputs.visibilidad + " " + .inputs.publicar_a' pedido.json) == "privado 2026-12-30 08:00" ]] || fail "perdió la hora"
+[[ $(<opciones) == "$with_time" ]] || fail "revisó sin la hora"
+branch=$(jq -r .inputs.borrador pedido.json)
+rm opciones
+CODE=0 bash "$scripts/publicar.sh" "$branch" entrada privado "2026-12-30 08:00"
+[[ $(<opciones) == "$with_time" ]] || fail "subió sin la hora"
 
 bad_environment() {
   printf '%s' "$1" >entorno.json

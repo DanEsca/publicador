@@ -1,5 +1,6 @@
 name: Subir a YouTube
-run-name: Subir ${{ inputs.borrador }} como ${{ inputs.visibilidad }}
+# La fecha va en los nombres porque es lo primero que se ve al aprobar, también en el teléfono.
+run-name: "${{ inputs.publicar_a && format('PUBLICAR SOLO el {0}, hora de Bogotá', inputs.publicar_a) || format('Subir como {0}', inputs.visibilidad) }} (${{ inputs.borrador }})"
 
 on:
   workflow_dispatch:
@@ -13,6 +14,11 @@ on:
         type: choice
         options: [privado, oculto, publico]
         default: privado
+      publicar_a:
+        description: "Cuándo lo publica YouTube solo: AAAA-MM-DD HH:MM, hora de Bogotá. Vacío, no se programa"
+        required: false
+        type: string
+        default: ""
       clave:
         description: Clave del borrador (la crea scripts/enviar.sh)
         required: true
@@ -31,6 +37,7 @@ env:
   GH_TOKEN: ${{ github.token }}
   BORRADOR: ${{ inputs.borrador }}
   VISIBILIDAD: ${{ inputs.visibilidad }}
+  PUBLICAR_A: ${{ inputs.publicar_a }}
 
 jobs:
   revisar:
@@ -54,13 +61,13 @@ jobs:
       - id: revisar
         name: Mostrar lo que se publicaría
         run: |
-          build/subir revisar entrada/video.mp4 entrada/texto.txt --visibilidad "$VISIBILIDAD" > revision.md
+          build/subir revisar entrada/video.mp4 entrada/texto.txt --visibilidad "$VISIBILIDAD" ${PUBLICAR_A:+--publicar-a "$PUBLICAR_A"} > revision.md
           cat revision.md >> "$GITHUB_STEP_SUMMARY"
           echo "titulo=$(head -n 1 revision.md | cut -c 4-)" >> "$GITHUB_OUTPUT"
           echo "huellas=$(cd entrada && sha256sum video.mp4 texto.txt | base64 -w 0)" >> "$GITHUB_OUTPUT"
 
   subir:
-    name: "Subir «${{ needs.revisar.outputs.titulo }}» como ${{ inputs.visibilidad }}"
+    name: "Subir «${{ needs.revisar.outputs.titulo }}» ${{ inputs.publicar_a && format('y publicarlo solo el {0}, hora de Bogotá', inputs.publicar_a) || format('como {0}', inputs.visibilidad) }}"
     needs: revisar
     environment: youtube  # aquí GitHub se detiene hasta que alguien apruebe
     runs-on: ubuntu-24.04
@@ -82,4 +89,4 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-        run: bash scripts/publicar.sh "$BORRADOR" entrada "$VISIBILIDAD" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: bash scripts/publicar.sh "$BORRADOR" entrada "$VISIBILIDAD" "$PUBLICAR_A" | tee -a "$GITHUB_STEP_SUMMARY"

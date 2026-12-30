@@ -43,10 +43,25 @@ Entre intentos espera 1, 2, 4... segundos, o lo que YouTube pida. Nunca supone c
 
 El caso delicado es perder la respuesta *después* de mandar el último byte, porque el video puede existir ya. Ahí pregunta, y si no logra confirmarlo termina con el código 6 en lugar de repetir. Repetir a ciegas lo dejaría duplicado.
 
-### 5. `publicar.yml` y `scripts/`: el flujo en GitHub
+### 5. `schedule`: publicar a una hora
+
+YouTube sabe publicar solo. Junto al título se le manda `status.publishAt`, y él pasa el video de privado a público en ese momento. Aquí no queda nada encendido esperando.
+
+```json
+"status": { "privacyStatus": "private", "publishAt": "2026-12-30T13:00:00Z" }
+```
+
+- **La hora se escribe en Bogotá y viaja en UTC.** Las 8:00 de Bogotá son las 13:00 en UTC, que es lo que significa la `Z`. Colombia no cambia la hora durante el año, así que basta sumar cinco. `std::chrono` hace la cuenta con tipos: `sys_seconds` es un instante, y no se puede confundir con una cantidad de minutos.
+- **Solo acepta un formato.** «8am» o «30/12» se rechazan. Una fecha que se interpreta mal publica el día equivocado.
+- **Una hora que ya pasó publica de inmediato.** Es la regla de YouTube, y aquí sería un accidente: alguien aprueba el jueves algo pensado para el miércoles y sale en ese instante. Por eso `schedule_in_time()` exige que falten más de 15 minutos. Si no, manda el video en privado y sin hora.
+- **Se pregunta cada vez, no una sola.** La hora viaja al abrir la subida y después no se puede cambiar. Si los cortes de red se comen el margen, el programa abandona esa subida, que sigue incompleta, y abre otra sin hora. No quedan dos videos: YouTube solo lo crea cuando llega el último byte.
+- **Se confirma con la respuesta.** YouTube contesta con la hora que guardó. Si no coincide, el registro dice que hay que mirar en Studio.
+
+### 6. `publicar.yml` y `scripts/`: el flujo en GitHub
 
 - **El borrador** es una rama temporal con un solo archivo cifrado (AES-256). El repositorio es público, así que cualquiera puede bajar ese archivo, pero no abrirlo. La clave es nueva en cada subida y viaja solo en el pedido a GitHub.
 - **Las huellas SHA-256** del video y del texto pasan del primer paso al segundo. Si algo cambió después de revisar, no se sube.
+- **Lo que se aprueba está en el nombre.** «PUBLICAR SOLO el 2026-12-30 08:00» sale en el título de la ejecución, porque desde el teléfono es lo primero que se ve. El resumen trae el día de la semana y hasta cuándo aprobar.
 - **La aprobación se comprueba.** Si el entorno `youtube` no exige un revisor, o deja saltárselo, el flujo se detiene antes de empezar.
 - **El borrador se borra antes de empezar a subir.** Si la máquina se apaga a mitad de camino, nadie repite la subida a ciegas: hay que mirar en Studio. Si se sabe que no se subió, por ejemplo por cupo agotado, el borrador vuelve.
 
@@ -63,7 +78,7 @@ El caso delicado es perder la respuesta *después* de mandar el último byte, po
 Lo que conviene saber:
 
 - **Lo que GitHub no impide.** Quien use la cuenta del dueño, también un asistente de IA autorizado, cuenta como el dueño: GitHub no distingue quién toca «Aprobar». Nadie puede leer el permiso guardado, pero no aprobar por el dueño es una regla y no un candado.
-- **Lo que se ve en público.** El título y la descripción aparecen en la página de la ejecución desde que se pide la subida. El video, no.
+- **Lo que se ve en público.** El título, la descripción y la hora programada aparecen en la página de la ejecución desde que se pide la subida. El video, no.
 - **Los términos de GitHub** piden que Actions se use para algo relacionado con el proyecto del repositorio. Subir el video que produce el canal parece encajar, pero es una interpretación.
 
 ## Banderas de compilación y enlazado
@@ -86,16 +101,17 @@ nlohmann/json no lleva `-l`: es solo cabeceras y se compila junto con el program
 
 ## Qué está probado y qué no
 
-Probado contra el servidor de mentira, también con AddressSanitizer y UBSan: subida normal, cortes y reanudación, respuesta final perdida, sesión caducada, permiso vencido (el corto y el largo), cupo agotado, datos rechazados, cuenta sin canal y visibilidad distinta de la pedida.
+Probado contra el servidor de mentira, también con AddressSanitizer y UBSan: subida normal, cortes y reanudación, respuesta final perdida, sesión caducada, permiso vencido (el corto y el largo), cupo agotado, datos rechazados, cuenta sin canal y visibilidad distinta de la pedida. De la hora: a tiempo, tarde, casi encima, que se acerca durante un corte, mal escrita, rechazada y sin confirmar.
 
 La primera subida real fue el 26 de diciembre de 2026, con el flujo completo: aprobación en GitHub, permiso en modo Personal y video en privado, sin cortes ni reintentos.
 
-Falta ver contra YouTube de verdad una subida cortada, un permiso vencido, el cupo agotado y una publicación en público.
+Falta ver contra YouTube de verdad una subida cortada, un permiso vencido, el cupo agotado, una publicación en público y una programada.
 
 ## Fuentes, leídas el 26 de diciembre de 2026
 
 - Subida reanudable: https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol
 - Datos del video y sus límites: https://developers.google.com/youtube/v3/docs/videos
+- Publicar a una hora (`status.publishAt`), leído el 29 de diciembre: https://developers.google.com/youtube/v3/docs/videos#status.publishAt
 - Cupo de 100 subidas al día: https://developers.google.com/youtube/v3/docs/videos/insert
 - Duración de los permisos: https://developers.google.com/identity/protocols/oauth2
 - Aprobaciones en GitHub: https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments

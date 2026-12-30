@@ -67,7 +67,7 @@ std::int64_t received_bytes(const HttpResponse& response, std::int64_t size) {
 
 UploadedVideo read_video(const HttpResponse& response) {
     const auto json = Json::parse(response.body, nullptr, false);
-    UploadedVideo video{text_at(json, "/id"), text_at(json, "/status/privacyStatus")};
+    UploadedVideo video{text_at(json, "/id"), text_at(json, "/status/privacyStatus"), text_at(json, "/status/publishAt")};
     if (video.id.empty()) {
         throw Error(ErrorKind::Uncertain, "YouTube recibió el video pero no devolvió su número: revisa en Studio");
     }
@@ -80,8 +80,12 @@ UploadedVideo read_video(const HttpResponse& response) {
 
 }  // namespace
 
-std::string to_json(const VideoSettings& settings) {
-    return Json{
+bool schedule_in_time(const VideoSettings& settings) {
+    return settings.publish_at && *settings.publish_at - std::chrono::system_clock::now() > settings.schedule_margin;
+}
+
+std::string to_json(const VideoSettings& settings, bool scheduled) {
+    Json video{
         {"snippet",
          {{"title", settings.text.title},
           {"description", settings.text.description},
@@ -91,8 +95,9 @@ std::string to_json(const VideoSettings& settings) {
         {"status",
          {{"privacyStatus", settings.privacy},
           {"selfDeclaredMadeForKids", settings.made_for_kids},
-          {"containsSyntheticMedia", settings.synthetic_media}}}}
-        .dump();
+          {"containsSyntheticMedia", settings.synthetic_media}}}};
+    if (scheduled) video["status"]["publishAt"] = to_utc_text(settings.publish_at.value());
+    return video.dump();
 }
 
 std::int64_t check_video(const std::filesystem::path& path) {
@@ -138,15 +143,17 @@ void Uploader::wait_or_give_up(int failures, const HttpResponse& response, const
     std::this_thread::sleep_for(wait);
 }
 
-std::string Uploader::open_session(const std::string& metadata, std::int64_t size) {
+Uploader::Session Uploader::open_session(const VideoSettings& settings, std::int64_t size) {
     HttpRequest request;
     request.method = "POST";
     request.url = api_base_ + "/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status";
     request.headers = {"Content-Type: application/json; charset=UTF-8", "X-Upload-Content-Type: video/mp4",
                        "X-Upload-Content-Length: " + std::to_string(size)};
-    request.body = metadata;
 
     for (int failures = 1;; ++failures) {
+        // Se decide en cada intento: entre uno y otro pueden pasar minutos.
+        const bool scheduled = schedule_in_time(settings);
+        request.body = to_json(settings, scheduled);
         const HttpResponse response = authorized(request);
         if (response.ok()) {
             const std::string session = response.header("location");
@@ -155,7 +162,7 @@ std::string Uploader::open_session(const std::string& metadata, std::int64_t siz
             if (!is_safe_url(session) || (host != host_of(api_base_) && !host.ends_with(".googleapis.com"))) {
                 throw Error(ErrorKind::Service, "YouTube no devolvió una dirección de subida válida");
             }
-            return session;
+            return {session, scheduled};
         }
         if (!is_temporary(response)) raise_refusal(response);
         wait_or_give_up(failures, response, "abrir la subida");
@@ -164,9 +171,8 @@ std::string Uploader::open_session(const std::string& metadata, std::int64_t siz
 
 UploadedVideo Uploader::upload(const std::filesystem::path& video, const VideoSettings& settings) {
     const std::int64_t size = check_video(video);
-    const std::string metadata = to_json(settings);
 
-    std::string session = open_session(metadata, size);
+    Session session = open_session(settings, size);
     std::int64_t received = 0;    // lo que YouTube confirmó
     bool ask = false;             // tras un fallo hay que preguntar antes de enviar
     bool all_sent = false;        // alguna vez salió el último byte: el video podría existir ya
@@ -185,9 +191,15 @@ UploadedVideo Uploader::upload(const std::filesystem::path& video, const VideoSe
     };
 
     for (;;) {
+        // Sin `ask`, YouTube ya dijo que le faltan bytes: el video no existe y se puede abandonar la sesión.
+        if (!ask && session.scheduled && !schedule_in_time(settings)) {
+            log_("la hora de publicación está encima; empieza de nuevo sin programarlo");
+            session = open_session(settings, size);
+            received = 0;
+        }
         HttpRequest request;
         request.method = "PUT";
-        request.url = session;
+        request.url = session.url;
         const FileRange rest{video, received, size - received};
         if (ask) {
             request.headers = {"Content-Range: bytes */" + std::to_string(size)};
@@ -204,7 +216,11 @@ UploadedVideo Uploader::upload(const std::filesystem::path& video, const VideoSe
         const HttpResponse response = authorized(std::move(request));
         if (!ask && response.sent >= rest.length) all_sent = true;
 
-        if (response.ok()) return read_video(response);
+        if (response.ok()) {
+            UploadedVideo uploaded = read_video(response);
+            uploaded.schedule_dropped = settings.publish_at && !session.scheduled;
+            return uploaded;
+        }
 
         if (response.status == 308) {  // incompleto: la respuesta dice cuánto llegó
             const std::int64_t now = received_bytes(response, size);
@@ -226,7 +242,7 @@ UploadedVideo Uploader::upload(const std::filesystem::path& video, const VideoSe
             }
             if (++sessions > 3) throw Error(ErrorKind::Service, "YouTube cerró la subida tres veces");
             log_("la subida caducó; empieza de nuevo");
-            session = open_session(metadata, size);
+            session = open_session(settings, size);
             received = 0;
             ask = false;
             continue;

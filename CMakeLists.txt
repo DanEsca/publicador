@@ -25,7 +25,7 @@ if(SUBIDA_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(subida STATIC src/http.cpp src/oauth.cpp src/uploader.cpp src/video_text.cpp)
+add_library(subida STATIC src/http.cpp src/oauth.cpp src/schedule.cpp src/uploader.cpp src/video_text.cpp)
 target_include_directories(subida PUBLIC include)
 target_link_libraries(subida
   PUBLIC CURL::libcurl
@@ -39,6 +39,10 @@ if(SUBIDA_BUILD_TESTS)
   add_executable(video_text_test tests/video_text_test.cpp)
   target_link_libraries(video_text_test PRIVATE subida subida_warnings)
   add_test(NAME texto COMMAND video_text_test)
+
+  add_executable(schedule_test tests/schedule_test.cpp)
+  target_link_libraries(schedule_test PRIVATE subida subida_warnings)
+  add_test(NAME hora COMMAND schedule_test)
 
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)

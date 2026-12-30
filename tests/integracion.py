@@ -3,6 +3,7 @@
 El servidor imita la subida reanudable según
 https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol
 """
+import datetime
 import http.server
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import unittest
 import urllib.parse
@@ -18,7 +20,15 @@ import urllib.parse
 SUBIR = sys.argv.pop(1)
 VIDEO = b"\0\0\0\x20ftypisom" + os.urandom(3_000_000)
 TEXTO = "TÍTULO\nDos «pueblos» & más\n\nDESCRIPCIÓN\nUno.\n\n#Shorts\n---\nNOTAS\nno se publica\n"
+BOGOTA = datetime.timezone(datetime.timedelta(hours=-5))
 SECRETOS = {"YT_CLIENT_ID": "id-abc", "YT_CLIENT_SECRET": "clave+secreta/1", "YT_REFRESH_TOKEN": "1//duradero"}
+
+
+def en(minutos):
+    """La hora de Bogotá dentro de tantos minutos: como se escribe en la opción y como la pide YouTube."""
+    momento = datetime.datetime.now(BOGOTA).replace(second=0, microsecond=0) + datetime.timedelta(minutes=minutos)
+    return (f"{momento:%Y-%m-%d %H:%M}", f"{momento.astimezone(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+            momento.timestamp())
 
 
 def error(reason, message="mensaje"):
@@ -43,6 +53,7 @@ class YouTube(http.server.ThreadingHTTPServer):
         self.put_faults = []      # una por PUT con datos: ver Handler.do_PUT
         self.query_faults = []    # una por consulta de avance: un código, o None para contestar bien
         self.privacy = None
+        self.publish_at = None    # la hora que contesta en lugar de la pedida; "" es no contestarla
         self.location = None
         self.problems = []
 
@@ -104,6 +115,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def created(self):
         yt = self.server
         status = {"uploadStatus": "uploaded", "privacyStatus": yt.privacy or yt.metadata["status"]["privacyStatus"]}
+        asked = yt.metadata["status"].get("publishAt")
+        if asked:  # sin esto, YouTube lo publicaría de inmediato o lo rechazaría
+            assert yt.metadata["status"]["privacyStatus"] == "private", yt.metadata
+            assert datetime.datetime.fromisoformat(asked.replace("Z", "+00:00")).timestamp() > time.time(), asked
+        confirmed = asked if yt.publish_at is None else yt.publish_at
+        if confirmed:
+            status["publishAt"] = confirmed
         return self.answer(201, {"id": "abc123", "status": status})
 
     def incomplete(self):
@@ -190,6 +208,94 @@ class Subida(unittest.TestCase):
         self.assertEqual(self.yt.metadata["status"], {"privacyStatus": "public", "selfDeclaredMadeForKids": False,
                                                       "containsSyntheticMedia": True})
         self.assertEqual(self.yt.metadata["snippet"]["categoryId"], "27")
+
+    def resultado_json(self):
+        with open(self.resultado, encoding="utf-8") as file:
+            return json.load(file)
+
+    def assertSinProgramar(self):
+        """Quedó subido y en privado, sin hora, y se dijo."""
+        self.assertSubido()
+        self.assertEqual(self.yt.metadata["status"]["privacyStatus"], "private")
+        self.assertNotIn("publishAt", self.yt.metadata["status"])
+        self.assertIn("NO quedó programado", self.output)
+        self.assertNotIn("publicar_a", self.resultado_json())
+
+    def test_programado(self):
+        hora, utc, _ = en(120)
+        self.assertEqual(self.subir("--publicar-a", hora), 0)
+        self.assertSubido()
+        self.assertEqual(self.yt.metadata["status"], {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                                                      "containsSyntheticMedia": False, "publishAt": utc})
+        self.assertIn("Programado: YouTube lo publica solo el ", self.output)
+        self.assertNotIn("Atención", self.output)
+        self.assertEqual(self.resultado_json()["publicar_a"], utc)
+
+    def test_programado_y_con_cortes(self):
+        hora, utc, _ = en(120)
+        self.yt.put_faults = [1_000_000, "sin respuesta"]
+        self.assertEqual(self.subir("--publicar-a", hora), 0)
+        self.assertSubido()
+        self.assertEqual((self.yt.sessions, self.yt.metadata["status"]["publishAt"]), (1, utc))
+
+    def test_aprobado_tarde_queda_en_privado(self):
+        for minutos in (-3 * 24 * 60, -1, 0, 1, 14):
+            with self.subTest(minutos=minutos):
+                self.yt.videos = 0
+                self.assertEqual(self.subir("--publicar-a", en(minutos)[0]), 0)
+                self.assertSinProgramar()
+
+    def test_la_hora_se_acerca_durante_la_subida(self):
+        """Empezó a tiempo, pero un corte la dejó sin margen: no se termina una subida que saldría sola."""
+        hora, _, momento = en(120)
+        self.yt.put_faults = [1_000_000]
+        margen = int(momento - time.time()) - 3  # alcanza por tres segundos, y el reintento espera cuatro
+        self.assertEqual(self.subir("--publicar-a", hora, "--margen-s", str(margen), "--espera-ms", "4000"), 0)
+        self.assertEqual(self.yt.sessions, 2)
+        self.assertSinProgramar()
+
+    def test_la_hora_se_acerca_antes_de_abrir(self):
+        hora, _, momento = en(120)
+        self.yt.open_answers = [(503, error("backendError"))]
+        margen = int(momento - time.time()) - 3
+        self.assertEqual(self.subir("--publicar-a", hora, "--margen-s", str(margen), "--espera-ms", "4000"), 0)
+        self.assertEqual(self.yt.sessions, 1)
+        self.assertSinProgramar()
+
+    def test_youtube_no_confirma_la_hora(self):
+        hora, utc, _ = en(120)
+        for contestada in ("", "2030-01-01T00:00:00Z"):
+            self.yt.publish_at = contestada
+            self.assertEqual(self.subir("--publicar-a", hora), 0)
+            self.assertIn("no confirmó esa hora", self.output)
+            self.assertNotIn("publicar_a", self.resultado_json())
+        self.yt.publish_at = utc.replace("Z", ".000Z")  # la misma, escrita con milésimas
+        self.assertEqual(self.subir("--publicar-a", hora), 0)
+        self.assertIn("Programado", self.output)
+
+    def test_youtube_rechaza_la_hora(self):
+        self.yt.open_answers = [(400, error("invalidPublishAt"))]
+        self.assertEqual(self.subir("--publicar-a", en(120)[0]), 2)
+        self.assertIn("invalidPublishAt", self.output)
+        self.assertEqual(self.yt.videos, 0)
+
+    def test_hora_mal_escrita_no_se_conecta(self):
+        for hora in ("8am", "2026-12-30", "2026-02-30 08:00", ""):
+            self.assertEqual(self.subir("--publicar-a", hora), 2)
+        for visibilidad in ("publico", "oculto"):
+            self.assertEqual(self.subir("--publicar-a", en(120)[0], "--visibilidad", visibilidad), 2)
+        self.assertEqual(self.yt.tokens, 0)
+
+    def test_revisar_muestra_la_hora(self):
+        self.assertEqual(self.subir("--publicar-a", "2099-12-30 08:00", order="revisar", env={}), 0)
+        self.assertIn("publica solo: miércoles 30 de diciembre de 2099, 8:00 a. m. (hora de Bogotá)", self.output)
+        self.assertIn("hasta el miércoles 30 de diciembre de 2099, 7:45 a. m. (hora de Bogotá)", self.output)
+        self.assertTrue(self.output.startswith("## Dos «pueblos» & más\n"))  # de aquí sale el nombre del trabajo
+        for minutos in (-1, 14):
+            self.assertEqual(self.subir("--publicar-a", en(minutos)[0], order="revisar", env={}), 2)
+            self.assertIn("ya no alcanza", self.output)
+        self.assertEqual(self.subir(order="revisar", env={}), 0)
+        self.assertNotIn("publica solo", self.output)
 
     def test_corte_y_reanudacion(self):
         self.yt.put_faults = [1_000_000, 500_000]
